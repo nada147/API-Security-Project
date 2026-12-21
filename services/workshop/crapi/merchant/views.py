@@ -17,7 +17,6 @@ contains all the views related to Merchant
 """
 import logging
 import requests
-from requests.exceptions import MissingSchema, InvalidURL
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -65,9 +64,10 @@ class ContactMechanicView(APIView):
                 serializer.errors,
             )
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        validated_data = serializer.validated_data
 
-        repeat_request_if_failed = request_data.get("repeat_request_if_failed", False)
-        number_of_repeats = request_data.get("number_of_repeats", 1)
+        repeat_request_if_failed = validated_data.get("repeat_request_if_failed", False)
+        number_of_repeats = validated_data.get("number_of_repeats", 1)
         if repeat_request_if_failed and number_of_repeats < 1:
             return Response(
                 {"message": messages.MIN_NO_OF_REPEATS_FAILED},
@@ -80,15 +80,24 @@ class ContactMechanicView(APIView):
             )
 
         repeat_count = 0
+        request_url = (
+            settings.WORKSHOP_INTERNAL_URL.rstrip("/")
+            + "/workshop/api/mechanic/receive_report"
+        )
+        report_params = {
+            key: validated_data[key]
+            for key in ("mechanic_code", "vin", "problem_details")
+        }
         while True:
-            request_url = request_data["mechanic_api"]
-            logger.info(f"Repeat count: {repeat_count}, mechanic_api: {request_url}")
+            logger.info("Mechanic callback attempt: %s", repeat_count)
             try:
                 mechanic_response = requests.get(
                     request_url,
-                    params=request_data,
+                    params=report_params,
                     headers={"Authorization": request.META.get("HTTP_AUTHORIZATION")},
-                    verify=False,
+                    verify=settings.INTERNAL_CA_CERT,
+                    timeout=5,
+                    allow_redirects=False,
                 )
                 if mechanic_response.status_code == status.HTTP_200_OK:
                     logger.info(f"Got a valid response at repeat count: {repeat_count}")
@@ -98,19 +107,19 @@ class ContactMechanicView(APIView):
                 if repeat_count == number_of_repeats:
                     break
                 repeat_count += 1
-            except (MissingSchema, InvalidURL) as e:
-                log_error(request.path, request.data, status.HTTP_400_BAD_REQUEST, e)
-                return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-            except requests.exceptions.ConnectionError as e:
+            except requests.exceptions.RequestException as e:
+                logger.warning(
+                    "Mechanic callback failed: %s", type(e).__name__
+                )
                 if not repeat_request_if_failed:
                     return Response(
                         {"message": messages.COULD_NOT_CONNECT},
-                        status=status.HTTP_400_BAD_REQUEST,
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE,
                     )
                 if repeat_count == number_of_repeats:
                     return Response(
                         {"message": messages.COULD_NOT_CONNECT},
-                        status=status.HTTP_400_BAD_REQUEST,
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE,
                     )
                 repeat_count += 1
                 continue
@@ -163,7 +172,8 @@ class UserServiceRequestsView(APIView, LimitOffsetPagination):
         super(UserServiceRequestsView, self).__init__()
         self.default_limit = settings.DEFAULT_LIMIT
 
-    def get(self, request, vin: str):
+    @jwt_auth_required
+    def get(self, request, user=None, vin: str = ""):
         """
         fetch all service requests assigned to the particular mechanic
         :param request: http request for the view
@@ -175,9 +185,9 @@ class UserServiceRequestsView(APIView, LimitOffsetPagination):
             message and corresponding status if error
         """
 
-        service_requests = ServiceRequest.objects.filter(vehicle__vin=vin).order_by(
-            "-created_on"
-        )
+        service_requests = ServiceRequest.objects.filter(
+            vehicle__vin=vin, vehicle__owner=user
+        ).order_by("-created_on")
         paginated = self.paginate_queryset(service_requests, request)
         if paginated is None:
             return Response(

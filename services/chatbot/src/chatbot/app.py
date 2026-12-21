@@ -29,7 +29,7 @@ async def index():
 
 app = Quart(__name__)
 app.config.from_object(Config)
-app = cors(app, allow_origin="*")
+app = cors(app, allow_origin=Config.CORS_ALLOWED_ORIGINS)
 app.register_blueprint(root_bp)
 
 # Initialize MongoDB

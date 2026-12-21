@@ -18,6 +18,7 @@ contains views related to Shop APIs
 import logging
 import uuid
 from django.db import connection
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.http import FileResponse
 from django.urls import reverse
@@ -106,6 +107,7 @@ class OrderControlView(APIView):
     Order Controller View
     """
 
+    @jwt_auth_required
     def get(self, request, order_id=None, user=None):
         """
         order view for fetching  a particular order
@@ -119,9 +121,8 @@ class OrderControlView(APIView):
             order object and 200 status if no error
             message and corresponding status if error
         """
-        order = Order.objects.get(id=order_id)
+        order = get_object_or_404(Order, id=order_id, user=user)
         order_serializer = OrderSerializer(order)
-        user = order.user
         # email user.email, number user.number
         payment = {}
         try:
@@ -145,18 +146,15 @@ class OrderControlView(APIView):
                         "Content-Type": "application/json",
                     },
                     json=data,
-                    verify=False,
+                    verify=settings.INTERNAL_CA_CERT,
                     timeout=5,
                 )
                 if payment_response.status_code == 200:
                     payment = payment_response.json()
                 else:
                     logging.error(
-                        "Payment response error, {}: {}".format(
-                            payment_response.status_code, payment_response.content
-                        )
+                        "Payment response error: %s", payment_response.status_code
                     )
-                logging.debug("payment response: {}".format(payment))
             except Exception as e:
                 logging.error(e, exc_info=True)
         except Exception as e:

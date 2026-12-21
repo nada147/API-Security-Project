@@ -3,4 +3,8 @@ SCHEME="http"
 if [ "$TLS_ENABLED" = "true" ] || [ "$TLS_ENABLED" = "1" ]; then
   SCHEME="https"
 fi
-curl -k $SCHEME://0.0.0.0:${SERVER_PORT:-8000}/identity/health_check
+if [ "$SCHEME" = "https" ]; then
+  curl --fail --cacert "$TLS_CA_CERT_FILE" "$SCHEME://localhost:${SERVER_PORT:-8000}/identity/health_check"
+else
+  curl --fail "$SCHEME://localhost:${SERVER_PORT:-8000}/identity/health_check"
+fi

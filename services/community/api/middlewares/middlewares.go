@@ -17,6 +17,8 @@ package middlewares
 import (
 	"errors"
 	"net/http"
+	"os"
+	"strings"
 
 	"crapi.proj/goservice/api/auth"
 	"crapi.proj/goservice/api/responses"
@@ -27,10 +29,7 @@ import (
 func SetMiddlewareJSON(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-type", "application/json")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, DELETE")
-		w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization")
-		if r.Method == "OPTIONS" {
+		if !setCORSHeaders(w, r) {
 			return
 		}
 		next(w, r)
@@ -40,16 +39,42 @@ func SetMiddlewareJSON(next http.HandlerFunc) http.HandlerFunc {
 //AccessControlMiddleware set content type of header
 func AccessControlMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS,PUT")
-		w.Header().Set("Access-Control-Allow-Headers", "authorization,content-type")
-
-		if r.Method == "OPTIONS" {
+		if !setCORSHeaders(w, r) {
 			return
 		}
-
 		next.ServeHTTP(w, r)
 	})
+}
+
+func setCORSHeaders(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	allowed := false
+	for _, configuredOrigin := range strings.Split(os.Getenv("CORS_ALLOWED_ORIGINS"), ",") {
+		if origin != "" && strings.TrimSpace(configuredOrigin) == origin {
+			allowed = true
+			break
+		}
+	}
+
+	if allowed {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Add("Vary", "Origin")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, DELETE")
+		w.Header().Set(
+			"Access-Control-Allow-Headers",
+			"Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization",
+		)
+	}
+
+	if r.Method == http.MethodOptions {
+		if !allowed {
+			http.Error(w, "Origin not allowed", http.StatusForbidden)
+			return false
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return false
+	}
+	return true
 }
 
 //SetMiddlewareAuthentication checks Authentication token for each request.

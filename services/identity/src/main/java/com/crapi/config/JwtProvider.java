@@ -18,23 +18,22 @@ import com.crapi.entity.User;
 import com.crapi.repository.UserRepository;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.nimbusds.jose.*;
-import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSVerifier;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.JWTParser;
-import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
-import io.jsonwebtoken.*;
+import io.jsonwebtoken.JwtBuilder;
+import io.jsonwebtoken.Jwts;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.URLConnection;
-import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.text.ParseException;
 import java.util.*;
@@ -88,14 +87,11 @@ public class JwtProvider {
    * @return generated token with expire date
    */
   public String generateJwtToken(User user) {
-    int jwtExpirationInt;
-    if (jwtExpiration.contains("e+")) jwtExpirationInt = new BigDecimal(jwtExpiration).intValue();
-    else jwtExpirationInt = Integer.parseInt(jwtExpiration);
     JwtBuilder builder =
         Jwts.builder()
             .subject(user.getEmail())
             .issuedAt(new Date())
-            .expiration(new Date((new Date()).getTime() + jwtExpirationInt))
+            .expiration(getExpirationDate())
             .claim("role", user.getRole().getName())
             .signWith(this.keyPair.getPrivate());
     String jwt = builder.compact();
@@ -104,17 +100,25 @@ public class JwtProvider {
 
   /**
    * @param user
-   * @return generated apikey token without expiry date
+   * @return generated API key token with expiry date
    */
   public String generateApiKey(User user) {
     JwtBuilder builder =
         Jwts.builder()
             .subject(user.getEmail())
             .issuedAt(new Date())
+            .expiration(getExpirationDate())
             .claim("role", user.getRole().getName())
             .signWith(this.keyPair.getPrivate());
     String jwt = builder.compact();
     return jwt;
+  }
+
+  private Date getExpirationDate() {
+    int jwtExpirationInt;
+    if (jwtExpiration.contains("e+")) jwtExpirationInt = new BigDecimal(jwtExpiration).intValue();
+    else jwtExpirationInt = Integer.parseInt(jwtExpiration);
+    return new Date(System.currentTimeMillis() + jwtExpirationInt);
   }
 
   /**
@@ -126,85 +130,37 @@ public class JwtProvider {
     return JWTParser.parse(token).getJWTClaimsSet().getSubject();
   }
 
-  // Load RSA Public Key for JKU header if present
-  private RSAKey getKeyFromJkuHeader(JWSHeader header) {
-    try {
-      URI jku = header.getJWKURL();
-      if (jku != null) {
-        URLConnection connection = jku.toURL().openConnection();
-        JWKSet jwkSet = JWKSet.load(connection.getInputStream());
-        connection.getInputStream().close();
-        log.info("JWKSet from URL : " + jwkSet.toString(false));
-        JWK key = jwkSet.getKeyByKeyId(header.getKeyID());
-        if (key != null && Objects.equals(key.getAlgorithm().getName(), "RS256")) {
-          return key.toRSAKey().toPublicJWK();
-        }
-      }
-    } catch (IOException | ParseException e) {
-      return null;
-    }
-
-    return null;
-  }
-
-  // Construct secret for JWT Verification through HS256 (vulnerability)
-  private String getJwtSecret(JWSHeader header) throws JOSEException {
-    // defaultSecret is RSA Public Key as String
-    // Algorithm Confusion Attack
-    Base64.Encoder encoder = Base64.getEncoder();
-    String defaultSecret = encoder.encodeToString(this.publicRSAKey.toPublicKey().getEncoded());
-
-    // Check if KID header is pointing to /dev/null file
-    String kid = header.getKeyID();
-    if (kid != null && kid.contains("/dev/null")) {
-      return "AA==";
-    }
-
-    return defaultSecret;
-  }
-
   /**
    * @param authToken
-   * @return validate token expire and true boolean
+   * @return whether the token is a valid, unexpired RS256 JWT
    */
   public boolean validateJwtToken(String authToken) {
-    try {
-      SignedJWT signedJWT = SignedJWT.parse(authToken);
-      JWSHeader header = signedJWT.getHeader();
-      Algorithm alg = header.getAlgorithm();
-      boolean valid = false;
-      // JWT Algorithm confusion vulnerability
-      log.debug("Algorithm: " + alg.getName());
-      JWSVerifier verifier;
-      if (Objects.equals(alg.getName(), "HS256")) {
-        String secret = getJwtSecret(header);
-        log.debug("JWT Secret: " + secret);
-        verifier = new MACVerifier(secret.getBytes(StandardCharsets.UTF_8));
-      } else {
-        RSAKey verificationKey = getKeyFromJkuHeader(header);
-        if (verificationKey == null) {
-          log.debug("Key from JWKS: " + this.publicRSAKey.toJSONString());
-          verifier = new RSASSAVerifier(this.publicRSAKey);
-        } else {
-          log.debug("Key from JKU: " + verificationKey.toJSONString());
-          verifier = new RSASSAVerifier(verificationKey);
-        }
-      }
-      valid = signedJWT.verify(verifier);
-      log.debug("JWT valid?: " + valid);
-      return valid;
-
-    } catch (ParseException e) {
-      try {
-        PlainJWT jwt = PlainJWT.parse(authToken);
-        return true;
-      } catch (ParseException parseException) {
-        log.error("Could not parse JWT Token -> Message: %d", parseException);
-      }
-    } catch (JOSEException e) {
-      log.error("RSA JWK Extraction failed -> Message: %d", e);
+    if (authToken == null || authToken.isBlank()) {
+      return false;
     }
 
-    return false;
+    try {
+      SignedJWT signedJWT = SignedJWT.parse(authToken);
+      if (!JWSAlgorithm.RS256.equals(signedJWT.getHeader().getAlgorithm())) {
+        return false;
+      }
+
+      JWTClaimsSet claims = signedJWT.getJWTClaimsSet();
+      Date expiration = claims.getExpirationTime();
+      Date notBefore = claims.getNotBeforeTime();
+      if (claims.getSubject() == null
+          || claims.getSubject().isBlank()
+          || expiration == null
+          || !expiration.after(new Date())
+          || (notBefore != null && notBefore.after(new Date()))) {
+        return false;
+      }
+
+      JWSVerifier verifier = new RSASSAVerifier(this.publicRSAKey);
+      return signedJWT.verify(verifier);
+    } catch (ParseException | JOSEException e) {
+      log.debug("JWT validation failed: {}", e.getClass().getSimpleName());
+      return false;
+    }
   }
 }

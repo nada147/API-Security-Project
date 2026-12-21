@@ -16,9 +16,9 @@ package router
 
 import (
 	"log"
+	"os"
 	"net/http"
 	_ "net/http/pprof"
-	"os"
 	"time"
 
 	"crapi.proj/goservice/api/config"
@@ -40,9 +40,6 @@ func (server *Server) InitializeRoutes() *mux.Router {
 	controller.Client = server.Client
 
 	server.Router.Use(middlewares.AccessControlMiddleware)
-	if os.Getenv("DEBUG") == "1" {
-		server.Router.PathPrefix("/debug/pprof/").Handler(http.DefaultServeMux)
-	}
 	// Post Route
 	server.Router.HandleFunc("/community/api/v2/community/posts/recent", middlewares.SetMiddlewareJSON(middlewares.SetMiddlewareAuthentication(controller.GetPost, server.DB))).Methods("GET", "OPTIONS")
 

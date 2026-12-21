@@ -103,11 +103,9 @@ identity:
     name: crapi-identity
     labels:
       app: crapi-identity
+  # Create this Kubernetes Secret externally; signing keys are not stored in the chart.
   jwtKeySecret:
     name: jwt-key-secret
-    file: keys/jwks.json
-    labels:
-      app: crapi-identity
   config:
     name: crapi-identity-configmap
     labels:
@@ -124,8 +122,8 @@ identity:
     smtpStartTLS: true
     keyStoreType: PKCS12
     keyStore: classpath:certs/server.p12
-    keyStorePassword: passw0rd
-    keyPassword: passw0rd
+    keyStorePassword: ""
+    keyPassword: ""
     keyAlias: identity
   deploymentLabels:
     app: crapi-identity

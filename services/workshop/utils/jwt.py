@@ -21,10 +21,7 @@ from rest_framework.response import Response
 from django.conf import settings
 from utils import messages
 from crapi.user.models import User
-import urllib3
 import logging
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 logger = logging.getLogger()
 
@@ -49,13 +46,23 @@ def jwt_auth_required(func):
                 token = request.META.get("HTTP_AUTHORIZATION")[7:]
                 tokenJson = {"token": token}
                 identity_url = settings.IDENTITY_VERIFY
-                logger.debug(f"Identity url: {identity_url}, tokenJson: {tokenJson}")
-                token_verify_response = requests.post(
-                    identity_url, json=tokenJson, verify=False
-                )
-                logger.debug(
-                    f"Identity url: {identity_url}, token_verify_response: {token_verify_response}"
-                )
+                try:
+                    token_verify_response = requests.post(
+                        identity_url,
+                        json=tokenJson,
+                        verify=settings.INTERNAL_CA_CERT,
+                        timeout=5,
+                    )
+                except requests.exceptions.RequestException as e:
+                    logger.warning(
+                        "Identity token verification request failed: %s",
+                        type(e).__name__,
+                    )
+                    return Response(
+                        {"message": messages.COULD_NOT_CONNECT},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        content_type="application/json",
+                    )
                 response_status_code = token_verify_response.status_code
                 if response_status_code == status.HTTP_200_OK:
                     decoded = jwt.decode(token, options={"verify_signature": False})
@@ -79,7 +86,7 @@ def jwt_auth_required(func):
 
         except (jwt.exceptions.DecodeError, User.DoesNotExist) as e:
             logger.debug(
-                f"JWT token verification failed with exception: {e}", exc_info=True
+                "JWT token verification failed: %s", type(e).__name__, exc_info=True
             )
             return Response(
                 {"message": messages.INVALID_TOKEN},

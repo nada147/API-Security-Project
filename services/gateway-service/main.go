@@ -83,7 +83,6 @@ func GetOwners(w http.ResponseWriter, r *http.Request) {
 	seed := int64(h.Sum32())
 	src := rand.NewSource(seed)
 	fake := faker.NewWithSeed(src)
-	fmt.Printf("Vehicle: %+v : Seed %d\n", vin, seed)
 	w.Header().Set("Content-Type", "application/json")
 	owners := []VINOwner{}
 	ftime := fake.Time()
@@ -111,7 +110,6 @@ func GetPayMentInfo(w http.ResponseWriter, r *http.Request) {
 	user, pass, ok := r.BasicAuth()
 	if !ok {
 		http.Error(w, "Bad Request. Invalid Auth.", 400)
-		log.Printf("Bad Request. Invalid Auth. %s\n", r.Header["Authorization"][0])
 		return
 	}
 	if !checkCreds(user, pass) {
@@ -121,8 +119,7 @@ func GetPayMentInfo(w http.ResponseWriter, r *http.Request) {
 	var p_req PaymentInfoRequest
 	err := json.NewDecoder(r.Body).Decode(&p_req)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Bad Request. Invalid Body %s.", err.Error()), 400)
-		log.Printf("Bad Request. Invalid Body %s\n", err.Error())
+		http.Error(w, "Bad Request. Invalid Body.", 400)
 		return
 	}
 	h := fnv.New32a()

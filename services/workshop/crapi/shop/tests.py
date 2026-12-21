@@ -197,13 +197,9 @@ class ProductTestCase(TestCase):
         self.assertEqual(res.status_code, 200)
 
     def test_unauthenticated_get_order(self):
-        """
-        retrieves the order based on order id.
-        should get a valid response saying order retrieved.
-        :return: order details
-        """
+        """Reject order details requests without authentication."""
         self.add_product()
         self.apply_coupon()
         self.create_order()
         res = self.client.get("/workshop/api/shop/orders/" + str(self.order_id))
-        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 401)

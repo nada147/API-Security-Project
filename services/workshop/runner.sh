@@ -57,7 +57,9 @@ if [ "$TLS_ENABLED" = "true" ] || [ "$TLS_ENABLED" = "1" ]; then
   gunicorn --workers=$WORKERS --threads=10 --worker-class=gthread --timeout $TIMEOUT \
     --max-requests $MAX_REQUESTS --max-requests-jitter $MAX_REQUESTS_JITTER \
     --bind 0.0.0.0:${SERVER_PORT} --certfile $TLS_CERTIFICATE --keyfile $TLS_KEY \
-    --log-level=debug --access-logfile - --error-logfile - \
+    --log-level=debug --access-logfile - \
+    --access-logformat '%(h)s %(t)s "%(m)s %(U)s %(H)s" %(s)s %(b)s' \
+    --error-logfile - \
     crapi_site.wsgi
 else
   echo "TLS is DISABLED"
@@ -65,6 +67,8 @@ else
   # python3 manage.py runserver 0.0.0.0:${SERVER_PORT} --noreload
   gunicorn --workers=$WORKERS --threads=10 --worker-class=gthread --timeout $TIMEOUT \
     --max-requests $MAX_REQUESTS --max-requests-jitter $MAX_REQUESTS_JITTER \
-    --bind 0.0.0.0:${SERVER_PORT} --log-level=debug --access-logfile - --error-logfile - \
+    --bind 0.0.0.0:${SERVER_PORT} --log-level=debug --access-logfile - \
+    --access-logformat '%(h)s %(t)s "%(m)s %(U)s %(H)s" %(s)s %(b)s' \
+    --error-logfile - \
     crapi_site.wsgi
 fi

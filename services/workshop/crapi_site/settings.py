@@ -61,7 +61,13 @@ DEBUG = os.environ.get("DEBUG", False)
 if LOG_LEVEL == "DEBUG":
     DEBUG = True
 
-ALLOWED_HOSTS = ["*"]
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get(
+        "ALLOWED_HOSTS", "localhost,127.0.0.1,crapi-workshop,testserver"
+    ).split(",")
+    if host.strip()
+]
 
 API_GATEWAY_URL = get_env_value("API_GATEWAY_URL")
 API_GATEWAY_USERNAME = "vendorcrapi"
@@ -88,18 +94,26 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.BrokenLinkEmailsMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
 
-CORS_ORIGIN_ALLOW_ALL = True
+CORS_ORIGIN_ALLOW_ALL = False
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:8888,https://localhost:8443",
+    ).split(",")
+    if origin.strip()
+]
 
 ROOT_URLCONF = "crapi_site.urls"
 
@@ -245,6 +259,7 @@ STATIC_URL = "/static/"
 IDENTITY_VERIFY = "http://{}/identity/api/auth/verify".format(
     get_env_value("IDENTITY_SERVICE")
 )
+INTERNAL_CA_CERT = os.environ.get("INTERNAL_CA_CERT", True)
 IDENTITY_LOGIN = "http://{}/identity/api/auth/login".format(
     get_env_value("IDENTITY_SERVICE")
 )
@@ -253,6 +268,10 @@ IDENTITY_HEALTH = "http://{}/identity/health_check".format(
 )
 TLS_ENABLED = os.environ.get("TLS_ENABLED")
 if TLS_ENABLED and (TLS_ENABLED.lower() in ["true", "1", "yes"]):
+    WORKSHOP_INTERNAL_URL = os.environ.get(
+        "WORKSHOP_INTERNAL_URL",
+        "https://localhost:{}".format(os.environ.get("SERVER_PORT", "8000")),
+    )
     IDENTITY_VERIFY = "https://{}/identity/api/auth/verify".format(
         get_env_value("IDENTITY_SERVICE")
     )
@@ -261,4 +280,9 @@ if TLS_ENABLED and (TLS_ENABLED.lower() in ["true", "1", "yes"]):
     )
     IDENTITY_HEALTH = "https://{}/identity/health_check".format(
         get_env_value("IDENTITY_SERVICE")
+    )
+else:
+    WORKSHOP_INTERNAL_URL = os.environ.get(
+        "WORKSHOP_INTERNAL_URL",
+        "http://localhost:{}".format(os.environ.get("SERVER_PORT", "8000")),
     )

@@ -9,12 +9,6 @@ COPY . ./
 # Build the binary.
 RUN go build -v -o server
 
-RUN wget https://github.com/minio/certgen/releases/latest/download/certgen-linux-amd64 -O /tmp/certgen \
-    && chmod +x /tmp/certgen
-
-RUN /tmp/certgen -host "127.0.0.1,gateway-service,api.mypremiumdealership.com,mypremiumdealership.com"
-RUN ls -la
-
 FROM debian:bookworm-slim
 SHELL ["/bin/bash", "-c"]
 WORKDIR /app
@@ -25,8 +19,6 @@ RUN set -x && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -
 
 # Copy the binary to the production image from the builder stage.
 COPY --from=builder /app/server /app/server
-COPY --from=builder /app/public.crt /app/server.crt
-COPY --from=builder /app/private.key /app/server.key
 
 EXPOSE 443
 

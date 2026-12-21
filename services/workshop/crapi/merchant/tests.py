@@ -13,7 +13,7 @@
 """
 contains all the test cases related to merchant
 """
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from utils.mock_methods import (
     get_sample_mechanic_data,
     mock_jwt_auth_required,
@@ -25,6 +25,7 @@ patch("utils.jwt.jwt_auth_required", mock_jwt_auth_required).start()
 
 import bcrypt
 from django.test import TestCase, Client
+from django.conf import settings
 from django.utils import timezone
 from utils import messages
 from crapi.user.models import User, Vehicle, VehicleModel, VehicleCompany
@@ -117,12 +118,15 @@ class MerchantTestCase(TestCase):
         self.assertNotEqual(res.status_code, 200)
         self.assertEqual(res.json()["message"], messages.NO_OF_REPEATS_EXCEEDED)
 
-    def test_wrong_mechanic_api(self):
+    @patch("crapi.merchant.views.requests.get")
+    def test_wrong_mechanic_api_is_ignored(self, mock_get):
         """
-        changes mechanic_api to an invalid url
-        should get an error message
+        a client-supplied callback URL must not control the server's request target
         :return: None
         """
+        mechanic_response = Mock(status_code=200)
+        mechanic_response.json.return_value = {"sent": True}
+        mock_get.return_value = mechanic_response
         self.contact_mechanic_request_body["mechanic_api"] = (
             "https://jsonplaceholder.typicode.com/post"
         )
@@ -132,14 +136,23 @@ class MerchantTestCase(TestCase):
             **self.user_auth_headers,
             content_type="application/json"
         )
-        self.assertNotEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 200)
+        mock_get.assert_called_once()
+        self.assertEqual(
+            mock_get.call_args.args[0],
+            settings.WORKSHOP_INTERNAL_URL.rstrip("/")
+            + "/workshop/api/mechanic/receive_report",
+        )
 
-    def test_contact_mechanic(self):
+    @patch("crapi.merchant.views.requests.get")
+    def test_contact_mechanic(self, mock_get):
         """
-        gives all correct field for contact mechanic
-        should get a valid response from mechanic_api
+        sends the report to the configured internal callback
         :return: None
         """
+        mechanic_response = Mock(status_code=200)
+        mechanic_response.json.return_value = {"sent": True}
+        mock_get.return_value = mechanic_response
         res = self.client.post(
             "/workshop/api/merchant/contact_mechanic",
             self.contact_mechanic_request_body,
@@ -147,14 +160,20 @@ class MerchantTestCase(TestCase):
             content_type="application/json"
         )
         self.assertEqual(res.status_code, 200)
-        self.assertIn("<title>Google</title>", res.json()["response_from_mechanic_api"])
+        self.assertEqual(
+            res.json()["response_from_mechanic_api"], {"sent": True}
+        )
 
-    def test_repeat_missing_request(self):
+    @patch("crapi.merchant.views.requests.get")
+    def test_repeat_missing_request(self, mock_get):
         """
         deletes repeat_request_if_failed field from contact_mechanic request body
         should get a bad request response
         :return: None
         """
+        mechanic_response = Mock(status_code=200)
+        mechanic_response.json.return_value = {"sent": True}
+        mock_get.return_value = mechanic_response
         del self.contact_mechanic_request_body["repeat_request_if_failed"]
         res = self.client.post(
             "/workshop/api/merchant/contact_mechanic",
@@ -335,3 +354,20 @@ class UserServiceRequestsViewTestCase(TestCase):
         self.assertEqual(len(res.json()["service_requests"]), service_request_count + 1)
         self.assertEqual(res.json()["service_requests"][0]["status"], "PENDING")
         self.assertEqual(res.json()["service_requests"][1]["status"], "COMPLETED")
+
+    def test_user_cannot_read_another_owners_service_requests(self):
+        other_user = User.objects.create(
+            id=3,
+            email="another-owner@crapi.com",
+            number="9123456797",
+            password="test-password",
+            role=User.ROLE_CHOICES.USER,
+            created_on=timezone.now(),
+        )
+        response = self.client.get(
+            "/workshop/api/merchant/service_requests/{}".format(self.vehicle.vin),
+            HTTP_AUTHORIZATION="Bearer " + other_user.email,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["service_requests"], [])

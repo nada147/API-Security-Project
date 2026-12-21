@@ -18,7 +18,6 @@ contains all the views related to Mechanic
 import os
 import bcrypt
 import re
-from urllib.parse import unquote
 from django.template.loader import get_template
 from xhtml2pdf import pisa
 from django.utils import timezone
@@ -45,6 +44,13 @@ from .serializers import (
     ServiceCommentViewSerializer,
 )
 from rest_framework.pagination import LimitOffsetPagination
+
+
+def get_mechanic_service_request(service_request_id, user):
+    return ServiceRequest.objects.filter(
+        id=service_request_id, mechanic__user=user
+    ).first()
+
 
 class SignUpView(APIView):
     """
@@ -166,7 +172,8 @@ class ReceiveReportView(APIView):
     View to receive report from contact mechanic feature
     """
 
-    def get(self, request):
+    @jwt_auth_required
+    def get(self, request, user=None):
         """
         receive_report endpoint for mechanic
         :param request: http request for the view
@@ -186,8 +193,17 @@ class ReceiveReportView(APIView):
             )
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         report_details = serializer.data
-        mechanic = Mechanic.objects.get(mechanic_code=report_details["mechanic_code"])
-        vehicle = Vehicle.objects.get(vin=report_details["vin"])
+        mechanic = Mechanic.objects.filter(
+            mechanic_code=report_details["mechanic_code"]
+        ).first()
+        vehicle = Vehicle.objects.filter(
+            vin=report_details["vin"], owner=user
+        ).first()
+        if mechanic is None or vehicle is None:
+            return Response(
+                {"message": messages.NO_OBJECT_FOUND},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         service_request = ServiceRequest.objects.create(
             vehicle=vehicle,
             mechanic=mechanic,
@@ -220,7 +236,7 @@ class GetReportView(APIView):
             service request object and 200 status if no error
             message and corresponding status if error
         """
-        report_id = request.GET["report_id"]
+        report_id = request.GET.get("report_id")
         if not report_id:
             return Response(
                 {"message": messages.REPORT_ID_MISSING},
@@ -237,6 +253,14 @@ class GetReportView(APIView):
             return Response(
                 {"message": messages.REPORT_DOES_NOT_EXIST},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        if (
+            service_request.vehicle.owner_id != user.id
+            and service_request.mechanic.user_id != user.id
+        ):
+            return Response(
+                {"message": messages.NO_OBJECT_FOUND},
+                status=status.HTTP_404_NOT_FOUND,
             )
         serializer = MechanicServiceRequestSerializer(service_request)
         response_data = dict(serializer.data)
@@ -303,8 +327,14 @@ class ServiceCommentView(APIView):
         """
         if user.role != User.ROLE_CHOICES.MECH:
             return Response(
-                {"message": messages.UNAUTHORIZED},
-                status=status.HTTP_401_UNAUTHORIZED,
+                {"message": messages.RESTRICTED},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        service_request = get_mechanic_service_request(service_request_id, user)
+        if service_request is None:
+            return Response(
+                {"message": messages.NO_OBJECT_FOUND},
+                status=status.HTTP_404_NOT_FOUND,
             )
         serializer = ServiceCommentCreateSerializer(data=request.data)
         if not serializer.is_valid():
@@ -315,7 +345,6 @@ class ServiceCommentView(APIView):
                 serializer.errors,
             )
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        service_request = ServiceRequest.objects.get(id=service_request_id)
         service_comment = ServiceComment(
             comment=serializer.data["comment"],
             service_request=service_request,
@@ -332,7 +361,17 @@ class ServiceCommentView(APIView):
         """
         get all comments for a service request
         """
-        service_request = ServiceRequest.objects.get(id=service_request_id)
+        if user.role != User.ROLE_CHOICES.MECH:
+            return Response(
+                {"message": messages.RESTRICTED},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        service_request = get_mechanic_service_request(service_request_id, user)
+        if service_request is None:
+            return Response(
+                {"message": messages.NO_OBJECT_FOUND},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         comments = ServiceComment.objects.filter(service_request=service_request)
         serializer = ServiceCommentViewSerializer(comments, many=True)
         response_data = dict(comments=serializer.data)
@@ -349,6 +388,17 @@ class ServiceRequestView(APIView):
         """
         update the status of a service request
         """
+        if user.role != User.ROLE_CHOICES.MECH:
+            return Response(
+                {"message": messages.RESTRICTED},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        service_request = get_mechanic_service_request(service_request_id, user)
+        if service_request is None:
+            return Response(
+                {"message": messages.NO_OBJECT_FOUND},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         serializer = ServiceRequestStatusUpdateSerializer(data=request.data)
         if not serializer.is_valid():
             log_error(
@@ -358,18 +408,28 @@ class ServiceRequestView(APIView):
                 serializer.errors,
             )
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        service_request = ServiceRequest.objects.get(id=service_request_id)
         service_request.status = request.data["status"]
         service_request.updated_on = timezone.now()
         service_request.save()
         serializer = MechanicServiceRequestSerializer(service_request)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    @jwt_auth_required
     def get(self, request, user=None, service_request_id=None):
         """
         get a service request
         """
-        service_request = ServiceRequest.objects.get(id=service_request_id)
+        if user.role != User.ROLE_CHOICES.MECH:
+            return Response(
+                {"message": messages.RESTRICTED},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        service_request = get_mechanic_service_request(service_request_id, user)
+        if service_request is None:
+            return Response(
+                {"message": messages.NO_OBJECT_FOUND},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         serializer = MechanicServiceRequestSerializer(service_request)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -378,41 +438,45 @@ class DownloadReportView(APIView):
     """
     A view to download a service report.
     """
-    def get(self, request, format=None):
+    @jwt_auth_required
+    def get(self, request, user=None, format=None):
         filename_from_user = request.query_params.get('filename')
         if not filename_from_user:
             return Response(
                 {"message": "Parameter 'filename' is required."},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        #Checks if input before decoding contains only allowed characters
-        if not validate_filename(filename_from_user):
+        if not re.fullmatch(r"report_[0-9]+", filename_from_user):
             return Response(
                 {"message": "Invalid input."}, 
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        filename_from_user = unquote(filename_from_user)
-        full_path = os.path.abspath(os.path.join(settings.BASE_DIR, "reports",  filename_from_user))
-        if os.path.exists(full_path) and os.path.isfile(full_path):
-            return FileResponse(open(full_path, 'rb'))
-        elif not os.path.exists(full_path):
+        report_id = filename_from_user.removeprefix("report_")
+        service_request = ServiceRequest.objects.filter(id=report_id).first()
+        if service_request is None or (
+            service_request.vehicle.owner_id != user.id
+            and service_request.mechanic.user_id != user.id
+        ):
             return Response(
-                {"message": f"File not found at '{full_path}'."},
+                {"message": messages.NO_OBJECT_FOUND},
                 status=status.HTTP_404_NOT_FOUND
             )
-        else:
+
+        reports_dir = os.path.join(settings.BASE_DIR, "reports")
+        full_path = os.path.join(reports_dir, filename_from_user)
+        if not os.path.isfile(full_path):
             return Response(
-                {"message": f"'{full_path}' is not a file."},
-                status=status.HTTP_403_FORBIDDEN
+                {"message": messages.NO_OBJECT_FOUND},
+                status=status.HTTP_404_NOT_FOUND
             )
+        return FileResponse(open(full_path, "rb"))
 
 def validate_filename(input: str) -> bool:
     """
-    Allowed: alphanumerics, _, :, %HH
+    Report filenames are limited to generated report identifiers.
     """
-    url_encoded_pattern = re.compile(r'^(?:[A-Za-z0-9:_]|%[0-9A-Fa-f]{2})*$')
-    return bool(url_encoded_pattern.fullmatch(input))
+    return bool(re.fullmatch(r"report_[0-9]+", input))
 
 
 def service_report_pdf(response_data, report_id):

@@ -14,7 +14,6 @@ COPY requirements.txt /app/requirements.txt
 # Install any needed dependencies specified in requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY src /app
-COPY certs /app/certs
 COPY retrieval /app/retrieval
 RUN mkdir -p /app/vectorstore
 RUN mkdir -p /app/resources

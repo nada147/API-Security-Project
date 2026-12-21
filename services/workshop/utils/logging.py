@@ -23,4 +23,4 @@ def log_error(url, params, status_code, message):
     :param message: The message of the error.
     :return:
     """
-    logging.getLogger().error(f"{url} - {params} - {status_code} -{message}")
+    logging.getLogger().error("%s - %s - request rejected", url, status_code)

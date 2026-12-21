@@ -271,6 +271,92 @@ class MechanicServiceWorkFlowTestCase(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["comment"], "This is a test comment")
 
+    def test_other_mechanic_cannot_access_service_request(self):
+        other_user = User.objects.create(
+            id=3,
+            email="other-mechanic@crapi.com",
+            number="9123456799",
+            password="test-password",
+            role=User.ROLE_CHOICES.MECH,
+            created_on=timezone.now(),
+        )
+        Mechanic.objects.create(
+            id=2, mechanic_code="OTHER_MECHANIC", user=other_user
+        )
+        other_auth_headers = {
+            "HTTP_AUTHORIZATION": "Bearer " + other_user.email
+        }
+
+        request_url = "/workshop/api/mechanic/service_request/{}".format(
+            self.service_request.id
+        )
+        get_response = self.client.get(request_url, **other_auth_headers)
+        put_response = self.client.put(
+            request_url,
+            {"status": "inprogress"},
+            content_type="application/json",
+            **other_auth_headers
+        )
+        comment_response = self.client.get(
+            request_url + "/comment", **other_auth_headers
+        )
+
+        self.assertEqual(get_response.status_code, 404)
+        self.assertEqual(put_response.status_code, 404)
+        self.assertEqual(comment_response.status_code, 404)
+
+    def test_regular_user_cannot_access_mechanic_service_request(self):
+        response = self.client.get(
+            "/workshop/api/mechanic/service_request/{}".format(
+                self.service_request.id
+            ),
+            **self.user_auth_headers
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_receive_report_requires_vehicle_ownership(self):
+        other_user = User.objects.create(
+            id=3,
+            email="other-user@crapi.com",
+            number="9123456798",
+            password="test-password",
+            role=User.ROLE_CHOICES.USER,
+            created_on=timezone.now(),
+        )
+        response = self.client.get(
+            "/workshop/api/mechanic/receive_report",
+            self.contact_mechanic_request_body,
+            HTTP_AUTHORIZATION="Bearer " + other_user.email,
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_download_report_is_scoped_and_rejects_paths(self):
+        other_user = User.objects.create(
+            id=3,
+            email="unrelated-user@crapi.com",
+            number="9123456796",
+            password="test-password",
+            role=User.ROLE_CHOICES.USER,
+            created_on=timezone.now(),
+        )
+        report_url = "/workshop/api/mechanic/download_report"
+        unrelated_response = self.client.get(
+            report_url,
+            {"filename": "report_{}".format(self.service_request.id)},
+            HTTP_AUTHORIZATION="Bearer " + other_user.email,
+        )
+        path_response = self.client.get(
+            report_url,
+            {"filename": "../etc/passwd"},
+            **self.user_auth_headers
+        )
+
+        self.assertEqual(unrelated_response.status_code, 404)
+        self.assertEqual(path_response.status_code, 400)
+
     def test_update_service_request(self):
         """
         updates the status of the service request

@@ -217,7 +217,9 @@ def ping_identity_server():
         headers = {
             "Accept": "*/*",
         }
-        request = requests.get(identity_health_url, headers, verify=False)
+        request = requests.get(
+            identity_health_url, headers, verify=settings.INTERNAL_CA_CERT, timeout=5
+        )
         if request.status_code == 200:
             return True
         else:
