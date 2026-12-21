@@ -4,8 +4,8 @@
 
 | Dimension | Avant | Après source | Image actuellement exécutée |
 |---|---|---|---|
-| Référence | Commit original `b5fc307f3e5f875809b095b771108ef342a33724`, worktree detached propre pour les tests. | Sources de travail sur `secure-version`; changements staged et unstaged, sans commit sécurisé immuable. | Anciens tags `latest`; IDs listés dans [06-baseline-test-results.md](06-baseline-test-results.md). Ils ne sont pas attribués au SHA des sources. |
-| Reproductibilité | SHA fixe + tests ciblés avec fixtures. | Tests unitaires et d'intégration source ciblés; pour construire une release, créer d'abord un commit/tag et enregistrer les digests. | Aucune image sécurisée n'a été reconstruite ou lancée pendant cette mission. |
+| Référence | Commit original `b5fc307f3e5f875809b095b771108ef342a33724`, conservé comme baseline. | Branche `secure-version`, commits `a7c0266`, `17dc76f` et `125fdf3`. | Images sécurisées locales partielles; aucune n’est démarrée. |
+| Reproductibilité | SHA fixe + tests ciblés avec fixtures. | Commits immuables; les correctifs de build Identity/Gateway sont versionnés. | Community/Web (a7), Identity (17dc) et Gateway (125f) construits; Workshop incomplet, Chatbot non construit. |
 
 ## Résultats comparatifs
 
@@ -22,8 +22,10 @@
 
 Le GET `/health` sur `localhost:8888` a répondu `200` et la suite Workshop baseline isolée a passé 12 tests. Le JSON de la collection Postman a été validé, mais Postman/Newman n'était pas disponible et les requêtes mutatrices n'ont pas été envoyées à l'instance existante. Les parcours authentifiés complets restent à exécuter dans un stack de test isolé.
 
+Pour la version sécurisée, des images Community, Web, Identity et Gateway ont été construites; Workshop n'a pas terminé son build et Chatbot n'a pas été construit. Aucun conteneur sécurisé n'a été démarré. Les détails vérifiés sont dans [09-secure-build.md](09-secure-build.md), [10-secure-deployment.md](10-secure-deployment.md) et [11-functional-validation.md](11-functional-validation.md).
+
 ## Décision de reconstruction
 
-**Oui, la reconstruction peut commencer dans un environnement isolé avec des tags d'image propres; non, les conteneurs existants ne doivent pas être remplacés à cette étape.** Les tests source de régression confirment les protections ciblées. Avant de reconstruire, fixer/consigner un SHA immuable de la version sécurisée (le checkout actuel est modifié mais non commité). La baseline fonctionnelle Postman complète n'est pas faite, la journalisation n'a pas été canariée en runtime et aucun handshake interservices des nouvelles images n'a été vérifié.
+**La reconstruction partielle est faite, mais le déploiement comparatif n'est pas prêt.** Les tests source de régression confirment les protections ciblées. Il manque les images Workshop et Chatbot, le stack isolé n'a pas été lancé, la suite fonctionnelle n'a pas été exécutée et aucun handshake interservices des nouvelles images n'a été vérifié. Les conteneurs originaux restent intacts.
 
-Après le build, tester les images isolément avec une base/volumes propres, exécuter les parcours Postman dans cet environnement et vérifier CORS, logs expurgés et handshakes TLS. Le déploiement/remplacement des conteneurs actuels reste distinct et nécessite un feu vert explicite.
+Après les builds restants, tester les images isolément avec une base/volumes propres, exécuter les parcours fonctionnels dans cet environnement et vérifier CORS, logs expurgés et handshakes TLS. Le déploiement/remplacement des conteneurs actuels reste distinct et nécessite un feu vert explicite.
