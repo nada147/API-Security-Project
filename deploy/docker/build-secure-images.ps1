@@ -6,9 +6,9 @@ $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Push-Location $repositoryRoot
 
 function Get-ImageId([string]$Reference) {
-    $result = & docker image inspect $Reference --format '{{.Id}}' 2>$null
+    $result = & docker image ls --quiet $Reference
     if ($LASTEXITCODE -ne 0) {
-        return $null
+        throw "Unable to inspect Docker image reference $Reference."
     }
 
     return ($result | Out-String).Trim()
